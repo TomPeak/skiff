@@ -553,6 +553,14 @@ def two_units():
         rc, out, err = cli([p, "--yes"], Both(smk, fm1))
         ok(rc == 0 and fm1.upgrades == 2 and fm1.bad == 0 and smk.upgrades == 0 and "FM-1_900" in out,
            f"two units, the other one {what} and listed first: the package's own unit, loader and return")
+    # two FM-1s, the other one running and listed first; the one installed (picked with --port) comes back under
+    # another port name: the check after the restart is the installed unit's, not the other's FM-1_901
+    other = FakeFM1(image, identity="FM-1_901", name="M-VAVE FM-1")
+    mine = FakeFM1(image, identity="FM-1_728", name="X0X FM-1")
+    rc, out, err = cli([p, "--yes", "--port", "X0X"], Both(other, mine))
+    ok(rc == 0 and mine.upgrades == 2 and mine.bad == 0 and other.upgrades == 0
+       and "done: the device runs FM-1_900" in out,
+       f"two FM-1s, the other running and listed first: the restart is checked on the unit installed ({err.strip()})")
 
 
 def watchdogs():

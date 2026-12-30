@@ -481,10 +481,12 @@ class Updater:
             return mine + [n for n in names if n not in mine and PORT_RE.search(n)]
         return [n for n in names if PORT_RE.search(n)]
 
-    def find(self, want=None, only_port=True):
-        """the first matching port that answers the handshake (and want(identity))"""
+    def find(self, want=None, only_port=True, skip=()):
+        """the first matching port that answers the handshake (and want(identity)); ports in skip are not tried"""
         outs = self.backend.output_names()
         for name in self.candidates(only_port):
+            if name in skip:
+                continue
             out = pair_output(name, outs)
             if not out:
                 continue
@@ -498,10 +500,10 @@ class Updater:
             link.close()
         return None
 
-    def wait_for(self, want, secs):
+    def wait_for(self, want, secs, skip=()):
         end = time.monotonic() + secs
         while time.monotonic() < end:
-            dev = self.find(want, only_port=False)
+            dev = self.find(want, only_port=False, skip=skip)
             if dev:
                 return dev
             time.sleep(DELAY["retry"])
@@ -572,14 +574,33 @@ class Updater:
                                f"{served} requests. Replug the USB cable and run the install again to finish")
         step("write", 100)
 
-    def verify(self, product, step):
+    def others(self, dev):
+        """the ports of the other units running on this computer now (dev's aside). The check after the restart
+        skips them: the unit installed may come back under another port name, and a second FM-1 that answers
+        first is not taken for it ("written, but the device reports FM-1_901" with two FM-1s plugged in)"""
+        names, outs = [], self.backend.output_names()
+        for name in self.candidates(only_port=False):
+            out = pair_output(name, outs) if name != dev.name else None
+            if not out:
+                continue
+            try:
+                link = self.backend.open(name, out)
+            except Exception:
+                continue
+            ident = handshake(link, 2)
+            link.close()
+            if ident and not ident.loader:
+                names.append(name)
+        return names
+
+    def verify(self, product, step, skip=()):
         step("reboot")
         stop = watchdog(DELAY["reboot"] + DELAY["wait_reboot"] + DELAY["watchdog"],
                         "written, but the check after the restart got stuck: see the device with --info "
                         "(power-cycle it if it does not start)", EXIT["noreturn"])
         try:
             time.sleep(DELAY["reboot"])
-            back = self.wait_for(lambda i: not i.loader and same_model(i.text, product), DELAY["wait_reboot"])
+            back = self.wait_for(lambda i: not i.loader and same_model(i.text, product), DELAY["wait_reboot"], skip)
             if not back:
                 raise InstallError("noreturn", "the device did not come back: power-cycle it")
             back.link.close()
@@ -602,6 +623,7 @@ class Updater:
         update mode only needs the write. A write cut off (cable, power, a loader that resets or stops
         answering) is resumed when the same model's loader answers again within DELAY["wait_resume"]: the
         update record keeps the device in update mode, and the loader writes the app's header last."""
+        skip = self.others(dev)
         ota = self.staged(dev, image, product, step)
         for attempt in range(1, RESUME_MAX + 1):
             try:
@@ -615,7 +637,7 @@ class Updater:
                 if not ota:
                     raise
                 step("resume", attempt + 1)
-        return self.verify(product, step)
+        return self.verify(product, step, skip)
 
     def uboot(self, dev, image, product, step=lambda *a: None):
         """the full flash backup's way in (fm1-to-smk37 kit, Method A): the running firmware starts the package's
