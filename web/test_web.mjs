@@ -2130,6 +2130,29 @@ class FakeFM1 {
   }
 }
 
+/* two FM-1s on one computer (the ports in name order, as CoreMIDI lists them): the one installed comes back under
+   another name, and the check after the restart is its own, not the other FM-1's that answers while it restarts */
+async function twoFm1s() {
+  const image = Uint8Array.from({ length: 0x2000 }, (_, i) => (i * 7) & 0xFF);
+  const both = (...units) => {
+    const ports = (k) => new Map(units.flatMap((u) => [...u.access[k]]).sort((a, b) => a[1].name.localeCompare(b[1].name)));
+    return { get inputs() { return ports("inputs"); }, get outputs() { return ports("outputs"); } };
+  };
+  const mine = new FakeFM1(image, { back: ["FM-1_900", "Skiff FM-1"] });
+  const other = new FakeFM1(image);
+  other.boot("FM-1_901", "M-VAVE FM-1");
+  const got = await new Updater(both(mine, other)).install(image, "FM-1_900").then((r) => r, (x) => x.message);
+  ok(got === "FM-1_900" && mine.bad === 0 && other.served === 0,
+    `fm1ota.js: install with two FM-1s: the restart is checked on the unit installed (${got})`);
+
+  const mine2 = new FakeFM1(image, { back: ["FM-1_900", "Skiff FM-1"] });
+  mine2.boot("ota-FM-1_900", "Felucca Update");
+  const other2 = new FakeFM1(image);
+  other2.boot("FM-1_901", "M-VAVE FM-1");
+  const res = await new Updater(both(mine2, other2)).resume(image, null, "FM-1_900").then((r) => r, (x) => x.message);
+  ok(res === true && other2.served === 0, `fm1ota.js: resume with two FM-1s: the same (${res})`);
+}
+
 async function updater() {
   const image = Uint8Array.from({ length: 0x2000 }, (_, i) => (i * 7) & 0xFF);
   const dev = new FakeFM1(image);
@@ -2297,5 +2320,6 @@ learnPage();
 samplesMatch();
 await packages();
 await updater();
+await twoFm1s();
 console.log(failed ? `WEB TESTS FAILED (${failed})` : "web tests passed");
 process.exit(failed ? 1 : 0);

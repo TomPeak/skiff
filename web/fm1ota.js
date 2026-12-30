@@ -175,12 +175,12 @@ export class Updater {
     this.seen = new Set();                            // ((2.2, #83) the MIDI inputs a wait saw: said when nothing came)
   }
 
-  // every in/out pair with the same port name that answers the handshake
-  async find(filter) {
+  // every in/out pair with the same port name that answers the handshake; ports named in skip are not tried
+  async find(filter, skip = []) {
     const outs = [...this.access.outputs.values()];
     for (const input of this.access.inputs.values()) {
       this.seen.add(`${input.name || "?"}${input.state === "disconnected" ? " (disconnected)" : ""}`);
-      if (input.state === "disconnected") continue;
+      if (input.state === "disconnected" || skip.includes(input.name)) continue;
       // never probe other gear ((2.5, #83) "FMini-1 Update": macOS's name for the SMK-37's update loader)
       if (!/fm-1|fmini|smk|elite|mke-p37|starry|felucca|ota|composite|sinco|usb-midi/i.test(input.name || "")) continue;
       const output = outs.find((o) => o.name === input.name && o.state !== "disconnected");
@@ -194,15 +194,35 @@ export class Updater {
     return null;
   }
 
-  async waitFor(filter, ms) {
+  async waitFor(filter, ms, skip = []) {
     const end = Date.now() + ms;
     this.seen = new Set();
     while (Date.now() < end) {
-      const dev = await this.find(filter);
+      const dev = await this.find(filter, skip);
       if (dev) return dev;
       await sleep(1000);
     }
     return null;
+  }
+
+  // the ports of the other units running now (not the one named mine): the check after the restart skips them. The
+  // unit installed may come back under another port name, and another FM-1 that answers while it restarts is not
+  // taken for it ("installed, but the device reports FM-1_901" with two FM-1s plugged in)
+  async others(mine) {
+    const names = [];
+    const outs = [...this.access.outputs.values()];
+    for (const input of this.access.inputs.values()) {
+      if (input.state === "disconnected" || input.name === mine || names.includes(input.name)) continue;
+      if (!/fm-1|fmini|smk|elite|mke-p37|starry|felucca|ota|composite|sinco|usb-midi/i.test(input.name || "")) continue;
+      const output = outs.find((o) => o.name === input.name && o.state !== "disconnected");
+      if (!output) continue;
+      try { await input.open(); await output.open(); } catch (_) { continue; }
+      const link = new Link(input, output);
+      const id = await handshake(link, 2);
+      link.close();
+      if (id && !IS_OTA(id)) names.push(input.name);
+    }
+    return names;
   }
 
   // serve read requests until the device asks for one of the finish addresses; stops early
@@ -241,6 +261,7 @@ export class Updater {
     const dev = await this.find((id) => !IS_OTA(id) && sameModel(id.model, model)) || await this.find((id) => !IS_OTA(id));
     if (!dev) throw fail("notfound", "FM-1 or SMK-37 not found (USB cable, and no other app using it?)");
     if (!sameModel(dev.id.model, model)) { dev.link.close(); throw fail("model", `the device is ${dev.id.text}, the package is for ${product}`); }
+    const skip = await this.others(dev.name);
     step("start", dev.id.text);
     dev.link.send(UPGRADE);
     await sleep(2000);
@@ -262,7 +283,7 @@ export class Updater {
     if (!s2.finished) throw fail(s2.lost ? "lost" : "stopped", `the loader ${s2.lost ? "was disconnected" : "stopped"} after ${s2.served} requests. Replug and press Install again to resume.`);
     step("reboot");
     await sleep(3000);
-    const back = await this.waitFor((id) => !IS_OTA(id) && sameModel(id.model, model), 40000);
+    const back = await this.waitFor((id) => !IS_OTA(id) && sameModel(id.model, model), 40000, skip);
     if (!back) throw fail("noreturn", "the device did not come back: power-cycle it");
     back.link.close();
     if (back.id.text !== product) throw fail("mismatch", `installed, but the device reports ${back.id.text}`, back.id.text);
@@ -307,12 +328,13 @@ export class Updater {
       throw fail("model", `the device is in the update mode of ${ota.id.text}, the package is for ${product || "an unknown model"}`, ota.id.text);
     }
     const step = onStep || (() => {});
+    const skip = await this.others(ota.name);           // (the unit resumed is in update mode: every running one is another)
     const result = await this.writeResuming(ota, image, model, step);
     if (!result.finished) return false;
     if (product) {
       step("reboot");
       await sleep(3000);
-      const back = await this.waitFor((id) => !IS_OTA(id) && sameModel(id.model, model), 40000);
+      const back = await this.waitFor((id) => !IS_OTA(id) && sameModel(id.model, model), 40000, skip);
       if (!back) throw fail("noreturn", "The device did not return after resuming the write.");
       back.link.close();
       if (back.id.text !== product) throw fail("mismatch", "The device reports a different firmware after resuming.", back.id.text);
