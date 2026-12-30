@@ -362,6 +362,10 @@ async function editorMock() {
       [port("USB-MIDI"), port("Felucca 0"), port("Felucca 1")]));
     ok(mac === "USB Composite Device|USB Composite Device" && two === "Felucca 0|Felucca 0,USB-MIDI|USB-MIDI",
       `editor: (#50) the unit's ports by the installer's names, "Felucca" first, other gear and lone or gone ports left out (${mac}; ${two})`);
+    const skiff = names(access([port("M-VAVE FM-1"), port("Skiff FM-1"), port("Skiff SMK-37")],
+      [port("M-VAVE FM-1"), port("Skiff FM-1"), port("Skiff SMK-37")]));
+    ok(skiff === "Skiff FM-1|Skiff FM-1,Skiff SMK-37|Skiff SMK-37,M-VAVE FM-1|M-VAVE FM-1",
+      `editor: a unit named after Skiff is found and tried first (${skiff})`);
   }
   /* sample upload as smpUpload() does it */
   const s = Int16Array.from({ length: 3000 }, (_, i) => Math.round(8000 * Math.sin(i / 7)));

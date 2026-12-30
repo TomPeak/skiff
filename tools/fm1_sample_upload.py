@@ -85,10 +85,11 @@ class Link:
         except ImportError:
             sys.exit("needs mido: pip install mido python-rtmidi")
         self.mido = mido
-        outs = [n for n in mido.get_output_names() if "Felucca" in n]
-        ins = [n for n in mido.get_input_names() if "Felucca" in n]
+        unit = ("Skiff", "Felucca")                 # Skiff names the unit "Skiff FM-1"; Felucca and older Skiffs "Felucca"
+        outs = [n for n in mido.get_output_names() if any(u in n for u in unit)]
+        ins = [n for n in mido.get_input_names() if any(u in n for u in unit)]
         if not outs or not ins:
-            sys.exit("no MIDI port named Felucca: connect the FM-1 (running Felucca) by USB")
+            sys.exit("no MIDI port named Skiff or Felucca: connect the FM-1 (running Skiff or Felucca) by USB")
         self.o = mido.open_output(outs[0])
         self.i = mido.open_input(ins[0])
         for _ in range(3):                          # the first frame after opening the port can be lost

@@ -1227,7 +1227,8 @@ function replyMatches(cmd, args, a) {
    STEP_CHANGED) can come at any time, also between a request and its reply: they go to onPush. */
 /* (2.0.1, #50) the ports a unit may be on, as the installer finds them (fm1ota.js find): an input and an output of the
    same name, connected, the name one a unit can have (macOS can give its port a generic name: the installer found the
-   unit, the editor looked for "Felucca" only). "Felucca" first; connect() takes the first pair that answers INFO */
+   unit, the editor looked for "Felucca" only). A Skiff unit ("Skiff FM-1", "Skiff SMK-37"; "Felucca" before) first;
+   connect() takes the first pair that answers INFO */
 const UNIT_PORT = /fm-1|smk|elite|mke-p37|starry|felucca|composite|sinco|usb-midi/i;
 function portPairs(access) {
   const outs = [...access.outputs.values()], pairs = [];
@@ -1236,7 +1237,7 @@ function portPairs(access) {
     const o = outs.find((x) => x.name === i.name && x.state !== "disconnected");
     if (o) pairs.push([i, o]);
   }
-  return pairs.sort((a, b) => /felucca/i.test(b[0].name) - /felucca/i.test(a[0].name));
+  return pairs.sort((a, b) => /skiff|felucca/i.test(b[0].name) - /skiff|felucca/i.test(a[0].name));
 }
 
 /* An Akai APC mini mk2 plays the Song tab: its pads and buttons do what the tab's own controls do, its LEDs show the
